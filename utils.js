@@ -174,8 +174,8 @@ function parseLogToPairs(log) {
 
 // ======================== API ФУНКЦИИ ========================
 
-// Получение данных из FlexView
-async function fetchFlexView(token, baseUrl) {
+/// Получение данных из FlexView
+async function fetchFlexView(token, baseUrl, retry = true) {
   const url = `http://${baseUrl}:8080/api/data/flexView/so.SO_H`;
   const body = JSON.stringify({
     filterValues: {
@@ -184,18 +184,33 @@ async function fetchFlexView(token, baseUrl) {
     },
     columns: ['soh.id', 'soh.wave.pickPriority']
   });
+
   const resp = await fetch(url, {
     method: 'POST',
+    credentials: 'include',
     headers: {
       'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json'
     },
     body
   });
+
+  if (resp.status === 403 && retry) {
+    console.warn('[FlexView] Получен 403 после простоя, повторяем запрос для обновления сессии...');
+    await new Promise(r => setTimeout(r, 800));
+    const freshToken = getToken() || token;
+    return fetchFlexView(freshToken, baseUrl, false);
+  }
+
   if (!resp.ok) throw new Error(`FlexView HTTP ${resp.status}`);
+  
   const json = await resp.json();
+  if (!Array.isArray(json.data)) {
+    throw new Error('FlexView вернул некорректный формат данных');
+  }
   return json.data;
 }
+
 
 // Скачивание отчёта
 async function performDownloadReport(token, baseUrl, idReport) {
@@ -238,6 +253,7 @@ async function performPurgeQueue(token, baseUrl, config) {
   });
   const resp = await fetch(url, {
     method: 'POST',
+	credentials: 'include',
     headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
     body
   });
